@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ElementType } from 'react';
 import { motion } from 'framer-motion';
 import {
-  ArrowLeft, ArrowRight, Award, BookOpen, Check, CheckCircle2,
+  ArrowLeft, ArrowRight, Award, BookOpen, Check, CheckCircle2, Eye, EyeOff,
   GraduationCap, Timer, X, XCircle,
 } from 'lucide-react';
 
@@ -32,6 +32,12 @@ export interface TourStep {
   target?: string;
   /** Opacidad del oscurecido en pasos sin resaltado (0–1). Por defecto 0.86. */
   dim?: number;
+  /**
+   * Dónde va la tarjeta. 'auto' (por defecto) la pone junto al elemento resaltado,
+   * o centrada si el paso no tiene. 'bottom' la ancla abajo: es lo que se usa en los
+   * pasos que muestran una pantalla completa (lección, actas), para no taparla.
+   */
+  placement?: 'auto' | 'center' | 'bottom';
   /** Mini-demostración interactiva dentro de la tarjeta. */
   demo?: 'flow' | 'quiz' | 'score';
   accent?: TourAccent;
@@ -53,6 +59,8 @@ const PAD = 10;
 const MARGIN = 16;
 const GAP = 14;
 const CARD_MAX_WIDTH = 380;
+/** Alto mínimo utilizable: por debajo de esto no vale la pena encajar la tarjeta al lado. */
+const MIN_CARD_SPACE = 220;
 
 const ACCENT: Record<TourAccent, { text: string; badge: string; ring: string; dot: string }> = {
   blue:    { text: 'text-blue-400',    badge: 'bg-blue-500/15 border-blue-500/25',       ring: 'rgba(96,165,250,0.95)',  dot: 'bg-blue-400' },
@@ -225,8 +233,12 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
   const activeSteps = steps;
   const [idx, setIdx] = useState(0);
   const [box, setBox] = useState<Box | null>(null);
-  const [cardPos, setCardPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [cardPos, setCardPos] = useState<
+    { top: number; left: number; width: number; maxHeight: number } | null
+  >(null);
   const [demoAnswer, setDemoAnswer] = useState<string | null>(null);
+  /** La tarjeta se encoge a una pastilla para dejar ver la pantalla que explica. */
+  const [peek, setPeek] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
   const total = activeSteps.length;
@@ -241,12 +253,14 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
     if (blockedByDemo) return;
     if (isLast) { onClose(true); return; }
     setDemoAnswer(null);
+    setPeek(false);
     setIdx(i => i + 1);
   }, [blockedByDemo, isLast, onClose]);
 
   const goPrev = useCallback(() => {
     if (idx === 0) return;
     setDemoAnswer(null);
+    setPeek(false);
     setIdx(i => i - 1);
   }, [idx]);
 
@@ -304,7 +318,8 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
     };
   }, [step]);
 
-  // Coloca la tarjeta: junto al objetivo en pantallas anchas, arriba o abajo en móvil.
+  // Coloca la tarjeta. Regla de oro: nunca debe tapar lo que está explicando, así que
+  // se apoya en un borde de la pantalla en vez de plantarse al centro del contenido.
   useLayoutEffect(() => {
     const el = cardRef.current;
     if (!el || !step) return;
@@ -312,39 +327,55 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
     const place = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const width = Math.min(CARD_MAX_WIDTH, vw - MARGIN * 2);
+      // Encogida (pastilla "Ver guía"): ocupa lo que mide su contenido.
+      const width = peek ? el.offsetWidth : Math.min(CARD_MAX_WIDTH, vw - MARGIN * 2);
       const h = el.offsetHeight;
+      const placement = step.placement ?? 'auto';
+      const fullHeight = vh - MARGIN * 2;
       let top: number;
       let left: number;
+      let maxHeight = fullHeight;
 
-      if (!box) {
+      if (peek || placement === 'bottom') {
+        // Anclada abajo: deja libre la parte de arriba, que es donde está el contenido.
+        top = Math.max(MARGIN, vh - h - MARGIN);
+        left = (vw - width) / 2;
+      } else if (!box || placement === 'center') {
         top = Math.max(MARGIN, (vh - h) / 2);
         left = (vw - width) / 2;
-      } else if (vw < 640) {
-        // Móvil: la tarjeta va al lado opuesto del resaltado para no taparlo.
-        const targetIsLow = box.top + box.height / 2 > vh / 2;
-        top = targetIsLow ? MARGIN : Math.max(MARGIN, vh - h - MARGIN);
-        left = (vw - width) / 2;
       } else {
-        const below = box.top + box.height + GAP;
-        const above = box.top - GAP - h;
-        if (below + h <= vh - MARGIN) top = below;
-        else if (above >= MARGIN) top = above;
-        else top = Math.max(MARGIN, (vh - h) / 2);
-        left = Math.min(Math.max(box.left + box.width / 2 - width / 2, MARGIN), vw - width - MARGIN);
+        // Junto al objetivo y del lado con más aire, sin taparlo nunca: si el
+        // espacio no alcanza, la tarjeta se limita en alto y desplaza su texto.
+        const spaceBelow = vh - (box.top + box.height) - GAP - MARGIN;
+        const spaceAbove = box.top - GAP - MARGIN;
+        if (Math.max(spaceAbove, spaceBelow) < MIN_CARD_SPACE) {
+          // Objetivo tan alto que no deja sitio a ningún lado: abajo, y el
+          // trabajador puede usar "ocultar" para ver lo que quede detrás.
+          top = Math.max(MARGIN, vh - h - MARGIN);
+        } else if (h <= spaceBelow || spaceBelow >= spaceAbove) {
+          top = box.top + box.height + GAP;
+          maxHeight = spaceBelow;
+        } else {
+          maxHeight = spaceAbove;
+          top = Math.max(MARGIN, box.top - GAP - Math.min(h, spaceAbove));
+        }
+        left = vw < 640
+          ? (vw - width) / 2
+          : Math.min(Math.max(box.left + box.width / 2 - width / 2, MARGIN), vw - width - MARGIN);
       }
 
+      maxHeight = Math.min(maxHeight, fullHeight);
       setCardPos(prev =>
-        prev && prev.top === top && prev.left === left && prev.width === width
+        prev && prev.top === top && prev.left === left && prev.width === width && prev.maxHeight === maxHeight
           ? prev
-          : { top, left, width }
+          : { top, left, width, maxHeight }
       );
     };
 
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [step, box, demoAnswer]);
+  }, [step, box, demoAnswer, peek]);
 
   // Teclado: → / Enter avanza, ← retrocede, Esc omite.
   useEffect(() => {
@@ -377,7 +408,7 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
           className="fixed rounded-2xl pointer-events-none"
           style={{
             zIndex: 9998,
-            boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.82)',
+            boxShadow: `0 0 0 9999px rgba(2, 6, 23, ${peek ? 0.28 : 0.82})`,
             border: `2px solid ${accent.ring}`,
           }}
         >
@@ -391,19 +422,49 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
       ) : (
         <div
           className="fixed inset-0 pointer-events-none"
-          style={{ zIndex: 9998, background: `rgba(2, 6, 23, ${step.dim ?? 0.86})` }}
+          style={{ zIndex: 9998, background: `rgba(2, 6, 23, ${peek ? 0.28 : (step.dim ?? 0.86)})` }}
         />
       )}
 
-      {/* Tarjeta del paso */}
+      {/* Encogida: solo una pastilla abajo, para que la pantalla se vea completa */}
+      {peek ? (
+        <motion.div
+          ref={cardRef}
+          initial={false}
+          animate={{ top: cardPos?.top ?? 0, left: cardPos?.left ?? 0, opacity: cardPos ? 1 : 0 }}
+          transition={{ type: 'spring', damping: 30, stiffness: 260 }}
+          className="tour-card fixed rounded-full shadow-2xl"
+          style={{ zIndex: 9999 }}
+        >
+          <button
+            type="button"
+            onClick={() => setPeek(false)}
+            className="flex items-center gap-2 pl-4 pr-3 py-3 min-h-[44px]"
+          >
+            <span className={`text-[10px] font-black uppercase tracking-[0.15em] ${accent.text}`}>
+              Paso {idx + 1} de {total}
+            </span>
+            <span className="text-white text-xs font-bold">Ver guía</span>
+            <Eye className="w-4 h-4 text-slate-400" />
+          </button>
+        </motion.div>
+      ) : (
+
+      /* Tarjeta del paso */
       <motion.div
         ref={cardRef}
         initial={false}
         animate={{ top: cardPos?.top ?? 0, left: cardPos?.left ?? 0, opacity: cardPos ? 1 : 0 }}
         transition={{ type: 'spring', damping: 30, stiffness: 260 }}
-        className="tour-card fixed rounded-3xl p-5 shadow-2xl"
-        style={{ zIndex: 9999, width: cardPos?.width ?? CARD_MAX_WIDTH }}
+        className="tour-card fixed rounded-3xl shadow-2xl flex flex-col"
+        style={{
+          zIndex: 9999,
+          width: cardPos?.width ?? CARD_MAX_WIDTH,
+          maxHeight: cardPos?.maxHeight ?? undefined,
+        }}
       >
+        {/* Texto del paso: es lo único que se desplaza si el espacio queda corto */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-0">
         {/* Encabezado */}
         <div className="flex items-start gap-3 mb-3">
           {StepIcon && (
@@ -417,6 +478,15 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
             </p>
             <h3 className="text-white font-black text-base leading-tight mt-0.5">{step.title}</h3>
           </div>
+          <button
+            type="button"
+            onClick={() => setPeek(true)}
+            className="p-1.5 text-slate-500 hover:text-white transition-colors shrink-0"
+            aria-label="Ocultar la guía para ver la pantalla"
+            title="Ocultar para ver la pantalla"
+          >
+            <EyeOff className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => onClose(false)}
@@ -453,9 +523,12 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
         {step.demo === 'flow' && <FlowDemo />}
         {step.demo === 'quiz' && <QuizDemo answer={demoAnswer} onAnswer={setDemoAnswer} />}
         {step.demo === 'score' && <ScoreDemo />}
+        </div>
 
+        {/* Pie fijo: avance y navegación, siempre visibles */}
+        <div className="shrink-0 p-5 pt-4">
         {/* Puntos de avance */}
-        <div className="flex items-center justify-center gap-1.5 mt-4 mb-3">
+        <div className="flex items-center justify-center gap-1.5 mb-3">
           {activeSteps.map((s, i) => (
             <span
               key={s.id}
@@ -505,7 +578,9 @@ export default function GuidedTour({ steps, onStage, onClose }: GuidedTourProps)
             Omitir recorrido
           </button>
         )}
+        </div>
       </motion.div>
+      )}
     </div>
   );
 }

@@ -130,16 +130,16 @@ export function buildUserTourSteps(ctx: TourContext): TourStep[] {
     steps.push({
       id: 'leccion',
       stage: 'learning',
-      dim: 0.62,
+      dim: 0.55,
+      placement: 'bottom',
       icon: BookOpen,
       accent: 'blue',
       title: 'Así se ve una lección',
-      body: 'Entramos a la lección del curso. El contenido está dividido en temas cortos, uno por pantalla.',
+      body: 'Arriba tienes el contenido, dividido en temas cortos.',
       bullets: [
         'Toca el video para verlo a pantalla completa',
         'ABRIR PDF TÉCNICO muestra el documento del tema',
-        'LEER RESUMEN cambia el video por el texto',
-        'Tu avance se guarda solo: puedes salir y seguir después',
+        'Tu avance se guarda solo',
       ],
     });
 
@@ -164,8 +164,7 @@ export function buildUserTourSteps(ctx: TourContext): TourStep[] {
       body: 'Volvimos a la ficha. Este botón abre la evaluación calificada. Antes de tocarlo, ten en cuenta:',
       bullets: [
         'Tienes 30 segundos por pregunta; si se agotan, cuenta como errada',
-        'Marca una alternativa y toca Confirmar',
-        'Verás al instante si acertaste, con la explicación',
+        'Marca una alternativa, toca Confirmar y verás al instante si acertaste',
         'La cámara verifica que estés atento: a las 5 distracciones se reinicia',
         'Si se corta el internet, tu avance se guarda y puedes retomarlo',
       ],
@@ -199,11 +198,12 @@ export function buildUserTourSteps(ctx: TourContext): TourStep[] {
     steps.push({
       id: 'actas-intro',
       stage: 'actas',
-      dim: 0.62,
+      dim: 0.55,
+      placement: 'bottom',
       icon: FileSignature,
       accent: 'amber',
       title: 'Actas y documentos',
-      body: 'Terminamos en la sección de Actas y documentos, a la que entras desde la tarjeta "Actas y Compromisos" de la pantalla de inicio. Aquí llega todo lo que debes revisar y firmar.',
+      body: 'Terminamos aquí: es la sección a la que entras desde la tarjeta "Actas y Compromisos" del inicio. Arriba ves todo lo que debes revisar y firmar.',
     });
 
     steps.push({
